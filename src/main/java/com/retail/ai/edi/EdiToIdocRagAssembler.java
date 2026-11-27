@@ -47,10 +47,6 @@ public class EdiToIdocRagAssembler {
 
     public AssemblyResult assemble(EdiDataEvent event) {
        
-       // event.getPayload(),
-                //    event.getTenant(),
-                 //   event.getTransactionTypeCode()
-       
         EdiToIdocRagAssembler.AssemblyResult assemblyResult =null;
         log.info("========== IDOC Assembly Started (Batched) ==========");
         log.info("Tenant: {}, TransactionType: {}", event.getTenant(), event.getTransactionTypeCode());
@@ -158,30 +154,24 @@ public class EdiToIdocRagAssembler {
 
             completionText = IdocXmlValidator.autoFix(completionText);
             IdocXmlValidator.ValidationResult validation = IdocXmlValidator.validate(completionText, idocBeforeBatch,
-                    expectedCredat, expectedParvwCodesForBatch, expectedPosexCodesForBatch,
-                    batch);
+                    expectedCredat, expectedParvwCodesForBatch, expectedPosexCodesForBatch,batch);
 
-            System.out.println("---->Batch " + batchNo + " validation.valid=" + validation.valid
-                    + ", errors=" + validation.errors.size());
-            System.out.println("---->idocBeforeBatch E1EDP01 POSEX values: "
-                    + extractPosexValues(idocBeforeBatch));
-            System.out.println("---->completionText E1EDP01 POSEX values: "
-                    + extractPosexValues(completionText));
+            System.out.println("---->Batch " + batchNo + " validation.valid=" + validation.valid + ", errors=" + validation.errors.size());
+            System.out.println("---->idocBeforeBatch E1EDP01 POSEX values: "+ extractPosexValues(idocBeforeBatch));
+            System.out.println("---->completionText E1EDP01 POSEX values: "+ extractPosexValues(completionText));
             System.out.println("---->expectedParvwCodesForBatch: " + expectedParvwCodesForBatch);
             System.out.println("---->expectedPosexCodesForBatch: " + expectedPosexCodesForBatch);
 
             int attempt = 0;
             while (!validation.valid && attempt < MAX_CORRECTION_ATTEMPTS) {
                 attempt++;
-                System.err.println("----> Batch " + batchNo + " failed validation (attempt "
-                        + attempt + "/" + MAX_CORRECTION_ATTEMPTS + "):");
+                System.err.println("----> Batch " + batchNo + " failed validation (attempt " + attempt + "/" + MAX_CORRECTION_ATTEMPTS + "):");
                 validation.errors.forEach(e -> System.err.println("       - " + e));
 
                 // FIX (new): pass idocBeforeBatch + rawBatchSegmentsText so
                 // the retry has real ground truth to recover values from,
                 // instead of only the defective draft + error descriptions.
-                String correctivePrompt = IdocXmlValidator.buildCorrectivePrompt(
-                        completionText, validation.errors, idocBeforeBatch, rawBatchSegmentsText);
+                String correctivePrompt = IdocXmlValidator.buildCorrectivePrompt(completionText, validation.errors, idocBeforeBatch, rawBatchSegmentsText);
 
                 String corrected = callLlmForBatch(correctivePrompt, batchNo);
                 if (corrected == null) {
@@ -189,9 +179,7 @@ public class EdiToIdocRagAssembler {
                 }
 
                 corrected = IdocXmlValidator.autoFix(corrected);
-                validation = IdocXmlValidator.validate(corrected, idocBeforeBatch,
-                        expectedCredat, expectedParvwCodesForBatch, expectedPosexCodesForBatch,
-                        batch);
+                validation = IdocXmlValidator.validate(corrected, idocBeforeBatch,expectedCredat, expectedParvwCodesForBatch, expectedPosexCodesForBatch, batch);
                 completionText = corrected;
 
                 System.out.println("---->Batch " + batchNo + " retry " + attempt+ " validation.valid=" + validation.valid+ ", errors=" + validation.errors.size());

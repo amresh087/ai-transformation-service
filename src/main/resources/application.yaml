@@ -25,7 +25,7 @@ app:
 ollama:
   url: http://localhost:11434/api/generate
   embeddings-url: http://localhost:11434/api/embeddings
-  model: qwen2.5-coder:7b
+  model: llama3.2:3b
   embedding-model: nomic-embed-text
   #url: https://eric-dna-grey-cultural.trycloudflare.com/api/generate
   #embeddings-url: https://eric-dna-grey-cultural.trycloudflare.com/api/embeddings

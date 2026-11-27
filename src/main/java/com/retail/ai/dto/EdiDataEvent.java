@@ -33,6 +33,12 @@ public class EdiDataEvent {
     @JsonProperty("mapping_type")
     private String mappingType;
 
+    @JsonProperty("output_format")
+    private String outputFormat;
+
+    @JsonProperty("direction")
+    private String direction;
+
     @JsonProperty("status")
     private String status;
 

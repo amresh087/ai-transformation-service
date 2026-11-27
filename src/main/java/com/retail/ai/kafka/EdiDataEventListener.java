@@ -33,6 +33,11 @@ public class EdiDataEventListener {
     @Value("${app.document-service.base-url:http://localhost:5054}")
     private String documentServiceBaseUrl;
 
+    /**
+     * Handles incoming EDI data events from the Kafka topic. It acknowledges the message and processes it asynchronously.
+     * @param event
+     * @param acknowledgment
+     */
     @KafkaListener(topics = "${app.kafka.topic.edi-data-event}", groupId = "${spring.kafka.consumer.group-id:ai-transformation-service-group}", containerFactory = "kafkaListenerContainerFactory")
     public void handleEdiDataEvent(EdiDataEvent event, Acknowledgment acknowledgment) {
         if (event == null || event.getPayload() == null) {
@@ -56,6 +61,10 @@ public class EdiDataEventListener {
         executorService.submit(() -> processEventAsync(event));
     }
 
+    /**
+     * Processes the EDI data event asynchronously. It updates the transformation job status, assembles the EDI payload into IDOC XML, and stores the generated XML.
+     * @param event
+     */
     private void processEventAsync(EdiDataEvent event) {
         if (event == null) {
             return;
@@ -80,6 +89,11 @@ public class EdiDataEventListener {
         }
     }
 
+    /**
+     * Updates the status of the transformation job in the document service. If the jobId is null or blank, it does nothing.
+     * @param jobId
+     * @param status
+     */
     private void updateTransformationJobStatus(String jobId, String status) {
         if (jobId == null || jobId.isBlank()) {
             return;
