@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import com.retail.ai.dto.EdiDataEvent;
-import com.retail.ai.edi.EdiToIdocRagAssembler;
+import com.retail.ai.edi.EdiToOutputRagAssembler;
 import com.retail.ai.edi.MappingChunkProvider;
 import com.retail.ai.service.CompletionService;
 import com.retail.ai.service.IdocXmlStorageService;
@@ -71,12 +71,14 @@ public class EdiDataEventListener {
         }
 
         try {
+            //update status in table
             updateTransformationJobStatus(event.getJobId(), "EDI_TEXT_TO_EDI_XML");
 
             log.info("Processing EDI payload for document {}", event.getDocumentId());
-            EdiToIdocRagAssembler assembler = new EdiToIdocRagAssembler(mappingChunkProvider, completionService);
+           
+            EdiToOutputRagAssembler assembler = new EdiToOutputRagAssembler(mappingChunkProvider, completionService);
 
-            EdiToIdocRagAssembler.AssemblyResult assemblyResult = assembler.assemble(event);
+            EdiToOutputRagAssembler.AssemblyResult assemblyResult = assembler.assembleIdoc(event);
 
             if (assemblyResult != null) {
                 updateTransformationJobStatus(event.getJobId(), "EDI_XML_TO_IDOC_XML");

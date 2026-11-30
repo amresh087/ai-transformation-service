@@ -18,22 +18,33 @@ import com.retail.ai.utilty.PromptHelper;
 import lombok.Builder;
 import lombok.Data;
 
-public class EdiToIdocRagAssembler {
+public class EdiToOutputRagAssembler {
 
-    private static final Logger log = LoggerFactory.getLogger(EdiToIdocRagAssembler.class);
-
+    private static final Logger log = LoggerFactory.getLogger(EdiToOutputRagAssembler.class);
     private final MappingChunkProvider mappingChunkProvider;
     private final CompletionService completionService;
-
-    public EdiToIdocRagAssembler(MappingChunkProvider mappingChunkProvider, CompletionService completionService) {
-        this.mappingChunkProvider = mappingChunkProvider;
-        this.completionService = completionService;
-    }
-
     private static final int BATCH_SIZE = 5;
     private static final long DELAY_BETWEEN_BATCHES_MS = 2_000;
     private static final int MAX_CORRECTION_ATTEMPTS = 2;
     private static final int MAX_REQUEUE_ATTEMPTS = 1;
+
+    /**
+     * Constructs an EdiToIdocRagAssembler with the specified MappingChunkProvider and CompletionService.
+     *
+     * @param mappingChunkProvider the provider for fetching mapping chunks
+     * @param completionService    the service for generating completions
+     */
+
+    public EdiToOutputRagAssembler(MappingChunkProvider mappingChunkProvider, CompletionService completionService) {
+        this.mappingChunkProvider = mappingChunkProvider;
+        this.completionService = completionService;
+    }
+
+
+    /**
+     * Represents a unit of work for processing a batch of EDI segments.
+     * Contains the list of segments and the number of times this batch has been requeued.
+     */
 
     private static class BatchUnit {
         final List<EdiSegment> segments;
@@ -45,12 +56,19 @@ public class EdiToIdocRagAssembler {
         }
     }
 
-    public AssemblyResult assemble(EdiDataEvent event) {
-       
-        EdiToIdocRagAssembler.AssemblyResult assemblyResult =null;
-        log.info("========== IDOC Assembly Started (Batched) ==========");
-        log.info("Tenant: {}, TransactionType: {}", event.getTenant(), event.getTransactionTypeCode());
+    /**
+     * Assembles the IDoc XML from the given EDI data event.
+     *
+     * @param event the EDI data event containing the payload and metadata
+     * @return the result of the assembly process, including the final IDoc XML
+     */
 
+    public AssemblyResult assembleIdoc(EdiDataEvent event) {
+       
+        EdiToOutputRagAssembler.AssemblyResult assemblyResult =null;
+        System.out.println("========== Output Assembly Started (Batched) ==========");
+        System.out.println("Tenant: ====="+ event.getTenant() +", TransactionType: ======"+ event.getTransactionTypeCode());
+     
         EdiXmlParser parser = new EdiXmlParser();
         List<EdiSegment> segments = parser.parse(event.getPayload());
         String expectedCredat = extractExpectedCredat(segments);
@@ -76,10 +94,7 @@ public class EdiToIdocRagAssembler {
             BatchUnit unit = workQueue.poll();
             List<EdiSegment> batch = unit.segments;
             System.out.println("--------------------------********************************************------------------------------");
-            System.out.println(String.format("---->Processing Batch %d/%d%s (%d segments)",
-                    batchNo, totalBatchesForLogging,
-                    unit.requeueCount > 0 ? " [requeue attempt " + unit.requeueCount + "]" : "",
-                    batch.size()));
+            System.out.println(String.format("---->Processing Batch %d/%d%s (%d segments)",batchNo, totalBatchesForLogging,unit.requeueCount > 0 ? " [requeue attempt " + unit.requeueCount + "]" : "",batch.size()));
 
             for (EdiSegment segment : batch) {
                 System.out.println(String.format("----> Segment Name : %s", segment.getName()));
@@ -88,6 +103,8 @@ public class EdiToIdocRagAssembler {
             long retrievalStart = System.currentTimeMillis();
             LinkedHashMap<String, MappingChunk> chunkMap = new LinkedHashMap<>();
             for (EdiSegment segment : batch) {
+
+                // Fetch mapping data from vector db
                 List<MappingChunk> chunksForSegment = mappingChunkProvider.fetchMappingChunk(
                         event.getTenant(),
                         event.getTransactionTypeCode(),
@@ -95,7 +112,9 @@ public class EdiToIdocRagAssembler {
                         segment.getRawXml());
 
                 if (chunksForSegment != null) {
+                    // adding chunk 
                     for (MappingChunk chunk : chunksForSegment) {
+                        System.out.println("----> Found mapping chunk for segment " + segment.getName() + ": " + chunk.getChunkText());
                         chunkMap.putIfAbsent(chunk.getChunkText(), chunk);
                     }
                 }
@@ -268,10 +287,18 @@ public class EdiToIdocRagAssembler {
         System.err.println(currentIdocXml);
 
         assemblyResult =
-        new EdiToIdocRagAssembler.AssemblyResult(currentIdocXml);
+        new EdiToOutputRagAssembler.AssemblyResult(currentIdocXml);
 
         return assemblyResult;
     }
+
+    /**
+     * Calls the LLM to generate a completion for the given prompt and batch number.
+     *
+     * @param prompt  the prompt to send to the LLM
+     * @param batchNo the batch number for logging purposes
+     * @return the generated completion text, or null if the response is empty or indicates failure
+     */
 
     private String callLlmForBatch(String prompt, int batchNo) {
         CompletionRequest request = new CompletionRequest();
@@ -326,12 +353,22 @@ public class EdiToIdocRagAssembler {
         return completionText;
     }
 
+    /**
+     * Partitions the given list of EDI segments into sublists based on item groups.
+     * Each sublist will contain at most maxSize segments, and a new sublist will
+     * start whenever a "LIN" segment is encountered.
+     *
+     * @param list    the list of EDI segments to partition
+     * @param maxSize the maximum size of each partition
+     * @return a list of partitioned EDI segment lists
+     */
+
     private static List<List<EdiSegment>> partitionByItemGroup(List<EdiSegment> list, int maxSize) {
         List<List<EdiSegment>> result = new ArrayList<>();
         List<EdiSegment> current = new ArrayList<>();
         for (EdiSegment seg : list) {
 
-            //System.out.println(seg.getName()+"==========seg======"+seg.getRawXml());
+            System.out.println(seg.getName()+"==========seg======"+seg.getRawXml());
 
             boolean startsNewItem = "LIN".equals(seg.getName());
             if (startsNewItem && !current.isEmpty()) {
@@ -374,13 +411,37 @@ public class EdiToIdocRagAssembler {
         }
     }
 
+    /**
+     * Extracts the values of the "POSEX" child elements from the given IDoc XML.
+     *
+     * @param xml the IDoc XML string
+     * @return a list of extracted "POSEX" values
+     */
+
     private static List<String> extractPosexValues(String xml) {
         return extractChildTextValues(xml, "E1EDP01", "POSEX");
     }
 
+    /**
+     * Extracts the values of the "PARVW" child elements from the given IDoc XML.
+     *
+     * @param xml the IDoc XML string
+     * @return a list of extracted "PARVW" values
+     */
+
     private static List<String> extractParvwValues(String xml) {
         return extractChildTextValues(xml, "E1EDKA1", "PARVW");
     }
+
+    /**
+     * Extracts the text content of child elements with the specified childTag
+     * under parent elements with the specified parentTag from the given XML string.
+     *
+     * @param xml       the XML string to parse
+     * @param parentTag the name of the parent element
+     * @param childTag  the name of the child element
+     * @return a list of extracted text values from the child elements
+     */
 
     private static List<String> extractChildTextValues(String xml, String parentTag, String childTag) {
         List<String> result = new ArrayList<>();
@@ -410,6 +471,14 @@ public class EdiToIdocRagAssembler {
         return result;
     }
 
+    /**
+     * Extracts the expected "CREDAT" value from the list of EDI segments.
+     * Looks for the "UNB" segment and retrieves the date part from its fourth field.
+     *
+     * @param segments the list of EDI segments
+     * @return the expected "CREDAT" value, or null if not found or invalid
+     */
+
     private static String extractExpectedCredat(List<EdiSegment> segments) {
         for (EdiSegment seg : segments) {
             if ("UNB".equals(seg.getName())) {
@@ -427,6 +496,14 @@ public class EdiToIdocRagAssembler {
         }
         return null;
     }
+
+    /**
+     * Extracts the first field qualifier from the given raw segment XML.
+     * Looks for the first <field> element and returns its text content.
+     *
+     * @param rawSegmentXml the raw XML of the EDI segment
+     * @return the text content of the first <field> element, or null if not found
+     */
 
     private static String extractFirstFieldQualifier(String rawSegmentXml) {
         int start = rawSegmentXml.indexOf("<field>");
