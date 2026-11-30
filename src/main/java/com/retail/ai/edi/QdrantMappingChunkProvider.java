@@ -31,8 +31,14 @@ public class QdrantMappingChunkProvider implements MappingChunkProvider {
     @Override
     public List<MappingChunk> fetchMappingChunk(String tenant, String transactionTypeCode, String segmentName,
             String rawSegment) {
+        return fetchMappingChunk(tenant, transactionTypeCode, null, segmentName, rawSegment);
+        }
+
+        @Override
+        public List<MappingChunk> fetchMappingChunk(String tenant, String transactionTypeCode, String outputFormat,
+            String segmentName, String rawSegment) {
         try {
-            String queryText = buildQueryText(tenant, transactionTypeCode, segmentName, rawSegment);
+            String queryText = buildQueryText(tenant, transactionTypeCode, outputFormat, segmentName, rawSegment);
             List<Double> embedding = ollamaService.createEmbedding(EmbeddingRequest.builder().chunkText(queryText).build())
                     .getEmbedding();
 
@@ -81,10 +87,12 @@ public class QdrantMappingChunkProvider implements MappingChunkProvider {
         
     }
 
-    private String buildQueryText(String tenant, String transactionTypeCode, String segmentName, String rawSegment) {
-        return String.format("tenant=%s transactionType=%s segment=%s rawSegment=%s",
+    private String buildQueryText(String tenant, String transactionTypeCode, String outputFormat, String segmentName,
+            String rawSegment) {
+        return String.format("tenant=%s transactionType=%s outputFormat=%s segment=%s rawSegment=%s",
                 tenant != null ? tenant : "",
                 transactionTypeCode != null ? transactionTypeCode : "",
+                outputFormat != null ? outputFormat : "",
                 segmentName != null ? segmentName : "",
                 rawSegment != null ? rawSegment : "");
     }

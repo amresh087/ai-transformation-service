@@ -71,19 +71,36 @@ public class EdiDataEventListener {
         }
 
         try {
-            //update status in table
-            updateTransformationJobStatus(event.getJobId(), "EDI_TEXT_TO_EDI_XML");
+            String outputFormat = event.getOutputFormat() == null ? "" : event.getOutputFormat().trim();
+            boolean retekTextOutput = "RETEK_TEXT".equalsIgnoreCase(outputFormat);
+            boolean sapIdocXmlOutput = "SAP_IDOC_XML".equalsIgnoreCase(outputFormat);
+            
+            
+            if (!retekTextOutput && !sapIdocXmlOutput) {
+                log.warn("Unsupported output format '{}' for document {}", outputFormat, event.getDocumentId());
+                updateTransformationJobStatus(event.getJobId(), "FAILED");
+                return;
+            }
 
+            updateTransformationJobStatus(event.getJobId(), retekTextOutput ? "EDI_TEXT_TO_RETEK_TEXT" : "EDI_TEXT_TO_EDI_XML");
             log.info("Processing EDI payload for document {}", event.getDocumentId());
-           
             EdiToOutputRagAssembler assembler = new EdiToOutputRagAssembler(mappingChunkProvider, completionService);
 
-            EdiToOutputRagAssembler.AssemblyResult assemblyResult = assembler.assembleIdoc(event);
+            if (retekTextOutput) {
+                EdiToOutputRagAssembler.TextAssemblyResult assemblyResult = assembler.assembleRetek(event);
+                if (assemblyResult != null) {
 
-            if (assemblyResult != null) {
-                updateTransformationJobStatus(event.getJobId(), "EDI_XML_TO_IDOC_XML");
-                idocXmlStorageService.storeGeneratedXml(assemblyResult.getFinalXml(), event);
-                updateTransformationJobStatus(event.getJobId(), "COMPLETED");
+                    System.out.println("--===========================-->Final Retek text for document " + event.getDocumentId() + " ---> " + assemblyResult.getFinalText());
+                    idocXmlStorageService.storeGeneratedText(assemblyResult.getFinalText(), event);
+                    updateTransformationJobStatus(event.getJobId(), "COMPLETED");
+                }
+            } else {
+                EdiToOutputRagAssembler.AssemblyResult assemblyResult = assembler.assembleIdoc(event);
+                if (assemblyResult != null) {
+                    updateTransformationJobStatus(event.getJobId(), "EDI_XML_TO_IDOC_XML");
+                    idocXmlStorageService.storeGeneratedXml(assemblyResult.getFinalXml(), event);
+                    updateTransformationJobStatus(event.getJobId(), "COMPLETED");
+                }
             }
         } catch (Exception ex) {
             updateTransformationJobStatus(event.getJobId(), "FAILED");

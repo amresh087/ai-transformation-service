@@ -31,4 +31,19 @@ class IdocXmlStorageServiceTest {
         assertEquals("documents", args.bucket());
         assertEquals("inbound/doc-1.xml", args.object());
     }
+
+    @Test
+    void shouldUploadGeneratedRetekTextToInboundFolderInMinio() throws Exception {
+        MinioClient minioClient = mock(MinioClient.class);
+        IdocXmlStorageService storageService = new IdocXmlStorageService(minioClient);
+        EdiDataEvent event = EdiDataEvent.builder().documentId("doc-2").build();
+
+        storageService.storeGeneratedText("HDR|123\nDTL|456", event);
+
+        ArgumentCaptor<PutObjectArgs> captor = ArgumentCaptor.forClass(PutObjectArgs.class);
+        verify(minioClient).putObject(captor.capture());
+        PutObjectArgs args = captor.getValue();
+        assertEquals("inbound/doc-2.txt", args.object());
+        assertEquals("text/plain", args.contentType());
+    }
 }

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +16,7 @@ import com.retail.ai.dto.EdiDataEvent;
 import com.retail.ai.service.CompletionService;
 import com.retail.ai.utilty.PromptHelper;
 
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 
@@ -292,6 +294,53 @@ public class EdiToOutputRagAssembler {
         return assemblyResult;
     }
 
+    public TextAssemblyResult assembleRetek(EdiDataEvent event) {
+        if (event == null || event.getPayload() == null || event.getPayload().isBlank()) {
+            return new TextAssemblyResult("");
+        }
+
+        List<EdiSegment> segments = new EdiXmlParser().parse(event.getPayload());
+        List<List<EdiSegment>> batches = partitionByItemGroup(segments, BATCH_SIZE);
+        String currentText = "";
+
+        for (int batchIndex = 0; batchIndex < batches.size(); batchIndex++) {
+            List<EdiSegment> batch = batches.get(batchIndex);
+            LinkedHashMap<String, MappingChunk> chunkMap = new LinkedHashMap<>();
+            for (EdiSegment segment : batch) {
+                List<MappingChunk> chunks = mappingChunkProvider.fetchMappingChunk(
+                        event.getTenant(),
+                        event.getTransactionTypeCode(),
+                    "RETEK_TEXT",
+                        segment.getName(),
+                        segment.getRawXml());
+                if (chunks != null) {
+                    for (MappingChunk chunk : chunks) {
+                        if (chunk != null && chunk.getChunkText() != null) {
+                            chunkMap.putIfAbsent(chunk.getChunkText(), chunk);
+                        }
+                    }
+                }
+            }
+
+            if (chunkMap.isEmpty()) {
+                log.warn("No Retek mapping chunks found for batch {}", batchIndex + 1);
+                continue;
+            }
+
+            String prompt = PromptHelper.buildPromptRetekMappingBatch(
+                    batch, new ArrayList<>(chunkMap.values()), currentText);
+
+            System.out.println("--===========================-->Prompt length for batch " + (batchIndex + 1) + "   prompt text : " + prompt);    
+
+            String completionText = callLlmForRetekBatch(prompt, batchIndex + 1);
+            if (completionText != null) {
+                currentText = completionText;
+            }
+        }
+
+        return new TextAssemblyResult(currentText);
+    }
+
     /**
      * Calls the LLM to generate a completion for the given prompt and batch number.
      *
@@ -351,6 +400,61 @@ public class EdiToOutputRagAssembler {
         completionText = IdocXmlValidator.stripCodeFences(completionText);
 
         return completionText;
+    }
+
+    /**
+     * Updates the status of the transformation job in the document service. If the jobId is null or blank, it does nothing.
+     * @param jobId
+     * @param status
+     */
+
+    private String callLlmForRetekBatch(String prompt, int batchNo) {
+        System.out.println("---->Prompt length for Retek batch " + batchNo + " prompt  ---> " + prompt);
+
+        CompletionRequest request = new CompletionRequest();
+        request.setPrompt(prompt);
+
+        log.info("Calling completion service for Retek text batch {}", batchNo);
+        CompletionResponse response = completionService.generateCompletion(request);
+        String completionText = response != null && response.getText() != null
+                ? response.getText().trim()
+                : "";
+                
+
+        System.out.println("---->response Completion text for Retek batch " + batchNo + " ---> " + completionText);
+        completionText = IdocXmlValidator.stripCodeFences(completionText);
+
+        if (completionText.isBlank() || "<unmapped/>".equalsIgnoreCase(completionText)) {
+            log.warn("Retek text batch {} returned no mapped output", batchNo);
+            return null;
+        }
+        return completionText;
+    }
+
+
+    /**
+     * Sanitizes the raw Retek response by removing any lines that do not start with the expected segment prefixes.
+     * If the response is null, blank, or only contains "UNMAPPED", it returns "UNMAPPED".
+     *
+     * @param rawResponse the raw Retek response to sanitize
+     * @return the sanitized Retek response
+     */
+    public static String sanitizeRetekResponse(String rawResponse) {
+        if (rawResponse == null || rawResponse.isBlank()) {
+            return "UNMAPPED";
+        }
+        if (rawResponse.trim().equals("UNMAPPED")) {
+            return "UNMAPPED";
+        }
+        String cleaned = rawResponse.lines()
+                .map(String::trim)
+                .filter(line -> line.startsWith("FHEAD|")
+                        || line.startsWith("THEAD|")
+                        || line.startsWith("TDETL|")
+                        || line.startsWith("TTAIL|")
+                        || line.startsWith("FTAIL|"))
+                .collect(Collectors.joining("\n"));
+        return cleaned.isEmpty() ? "UNMAPPED" : cleaned;
     }
 
     /**
@@ -563,6 +667,12 @@ public class EdiToOutputRagAssembler {
     public static class AssemblyResult {
         private final String finalXml;
         
+    }
+
+    @Data
+    @AllArgsConstructor
+    public static class TextAssemblyResult {
+        private final String finalText;
     }
 
     @Data

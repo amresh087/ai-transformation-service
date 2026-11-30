@@ -27,9 +27,24 @@ public class IdocXmlStorageService {
     private String bucketName;
 
     public void storeGeneratedXml(String xmlContent, EdiDataEvent event) {
+        storeGeneratedContent(xmlContent, event, "xml", "application/xml", "IDOC XML");
+    }
+
+    public void storeGeneratedText(String textContent, EdiDataEvent event) {
+        storeGeneratedContent(textContent, event, "txt", "text/plain", "Retek text");
+    }
+
+    private void storeGeneratedContent(String content, EdiDataEvent event, String extension,
+            String contentType, String outputDescription) {
+        if (content == null) {
+            log.warn("Skipping empty {} output for document {}", outputDescription,
+                    event != null ? event.getDocumentId() : null);
+            return;
+        }
         try {
             String resolvedBucketName = StringUtils.hasText(bucketName) ? bucketName : "documents";
-            String objectName = buildInboundObjectName(event);
+            String objectName = buildInboundObjectName(event, extension);
+            byte[] contentBytes = content.getBytes(StandardCharsets.UTF_8);
 
             boolean exists = minioClient.bucketExists(BucketExistsArgs.builder().bucket(resolvedBucketName).build());
             if (!exists) {
@@ -39,19 +54,20 @@ public class IdocXmlStorageService {
             minioClient.putObject(PutObjectArgs.builder()
                     .bucket(resolvedBucketName)
                     .object(objectName)
-                    .stream(new ByteArrayInputStream(xmlContent.getBytes(StandardCharsets.UTF_8)), xmlContent.length(), -1)
-                    .contentType("application/xml")
+                    .stream(new ByteArrayInputStream(contentBytes), contentBytes.length, -1)
+                    .contentType(contentType)
                     .build());
-            log.info("Stored generated IDOC XML in MinIO at {}/{}", resolvedBucketName, objectName);
+            log.info("Stored generated {} in MinIO at {}/{}", outputDescription, resolvedBucketName, objectName);
         } catch (Exception ex) {
-            log.error("Failed to store generated IDOC XML for document {} in MinIO", event != null ? event.getDocumentId() : null, ex);
+            log.error("Failed to store generated {} for document {} in MinIO", outputDescription,
+                    event != null ? event.getDocumentId() : null, ex);
         }
     }
 
-    private String buildInboundObjectName(EdiDataEvent event) {
+    private String buildInboundObjectName(EdiDataEvent event, String extension) {
         String documentId = event != null && event.getDocumentId() != null && !event.getDocumentId().isBlank()
                 ? event.getDocumentId()
                 : "edi-event";
-        return "inbound/" + documentId + ".xml";
+        return "inbound/" + documentId + "." + extension;
     }
 }
