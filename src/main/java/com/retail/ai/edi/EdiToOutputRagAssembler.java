@@ -333,6 +333,9 @@ public class EdiToOutputRagAssembler {
             System.out.println("--===========================-->Prompt length for batch " + (batchIndex + 1) + "   prompt text : " + prompt);    
 
             String completionText = callLlmForRetekBatch(prompt, batchIndex + 1);
+
+
+
             if (completionText != null) {
                 currentText = completionText;
             }
@@ -422,7 +425,7 @@ public class EdiToOutputRagAssembler {
                 
 
         System.out.println("---->response Completion text for Retek batch " + batchNo + " ---> " + completionText);
-        completionText = IdocXmlValidator.stripCodeFences(completionText);
+       // completionText = IdocXmlValidator.stripCodeFences(completionText);
 
         if (completionText.isBlank() || "<unmapped/>".equalsIgnoreCase(completionText)) {
             log.warn("Retek text batch {} returned no mapped output", batchNo);
